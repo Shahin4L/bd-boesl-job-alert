@@ -52,7 +52,12 @@ jobs:
           EVENT: ${{ github.event_name }}
         run: |
           if [ "$EVENT" = push ]; then
-            if [ -f data/history.json ]; then echo 'Existing baseline retained'; else python job_alert.py --mode baseline; fi
+            if [ -f data/history.json ]; then
+              echo 'Existing baseline retained; checking source connectivity without delivery'
+              python job_alert.py --mode dry-run
+            else
+              python job_alert.py --mode baseline
+            fi
           else
             python job_alert.py --mode "$MODE"
           fi
