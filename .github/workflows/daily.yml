@@ -77,4 +77,19 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: python job_alert.py --mode delivery-test
+        run: |
+          missing=0
+          if [ -z "$TELEGRAM_BOT_TOKEN" ]; then
+            echo "::error title=Missing repository secret::TELEGRAM_BOT_TOKEN is not available to this workflow"
+            missing=1
+          else
+            echo "TELEGRAM_BOT_TOKEN: configured"
+          fi
+          if [ -z "$TELEGRAM_CHAT_ID" ]; then
+            echo "::error title=Missing repository secret::TELEGRAM_CHAT_ID is not available to this workflow"
+            missing=1
+          else
+            echo "TELEGRAM_CHAT_ID: configured"
+          fi
+          if [ "$missing" = 1 ]; then exit 1; fi
+          python job_alert.py --mode delivery-test
