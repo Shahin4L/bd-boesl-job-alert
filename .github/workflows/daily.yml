@@ -1,0 +1,75 @@
+name: BOESL Overseas Smart Job Alert
+on:
+  schedule:
+    - cron: '0 2,6,10,14 * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Select operation (dry-run does not send)
+        type: choice
+        default: dry-run
+        options: [dry-run, live, delivery-test]
+  pull_request:
+  push:
+    branches: [main]
+    paths: ['job_alert.py', 'test_job_alert.py', 'requirements.txt', '.github/workflows/daily.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - run: python -m unittest -v
+  alert:
+    needs: test
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[boesl-activate]')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    concurrency:
+      group: boesl-delivery
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - name: Scan official sources and initialize baseline or send new alerts
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          MODE: ${{ inputs.mode || 'live' }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = push ]; then
+            if [ -f data/history.json ]; then echo 'Existing baseline retained'; else python job_alert.py --mode baseline; fi
+          else
+            python job_alert.py --mode "$MODE"
+          fi
+      - name: Persist baseline and confirmed or quarantined deliveries
+        if: always() && (github.event_name == 'schedule' || github.event_name == 'push' || inputs.mode == 'live')
+        run: |
+          if [ ! -f data/history.json ]; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- data/history.json
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m 'chore: persist BOESL alert history [skip ci]'
+          git pull --rebase origin main
+          git push origin HEAD:main
+      - name: One-time authorized Telegram connectivity test
+        if: always() && github.event_name == 'push' && github.run_attempt == 1
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python job_alert.py --mode delivery-test
