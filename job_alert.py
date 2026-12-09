@@ -83,15 +83,15 @@ def safe_url(base, raw, pdf=False):
 
 def get(url):
     for _ in range(4):
-        for attempt in range(2):
+        for attempt in range(3):
             try:
-                response = SESSION.get(url, timeout=(10, 25), allow_redirects=False)
-                if response.status_code in (429,500,502,503,504) and attempt==0:
-                    time.sleep(2); continue
+                response = SESSION.get(url, timeout=(15, 35), allow_redirects=False)
+                if response.status_code in (429,500,502,503,504) and attempt<2:
+                    time.sleep(2 ** (attempt+1)); continue
                 break
             except (requests.ConnectionError,requests.Timeout):
-                if attempt: raise
-                time.sleep(2)
+                if attempt==2: raise
+                time.sleep(2 ** (attempt+1))
         if response.is_redirect:
             raw=urljoin(url,response.headers.get('Location',''))
             if not safe_url(url,raw): raise SourceError('untrusted redirect')
@@ -341,7 +341,9 @@ def run(mode):
             print(f'::warning title=Source unavailable::{source}: {type(e).__name__}',flush=True); failures.append(source); continue
         successes+=1; print(f'SOURCE OK: {source}: {len(jobs)} BOESL records',flush=True)
         collected[source]=jobs
-    if not successes: print('ERROR: no usable source; no messages sent'); return 1
+    if not successes:
+        if mode=='live': send('⚠️ BOESL Job Alert: all official sources unavailable; new circulars cannot be verified.')
+        print('ERROR: no usable source'); return 1
     pending=plan_groups(collected,state,now.date())
     if failures: print('::warning title=Limited BOESL coverage::Some official sources unavailable; no claim of complete coverage.',flush=True)
     if mode=='dry-run': print(f'DRY RUN: {len(pending)} new candidates; no state changes or Telegram'); return 0
@@ -356,6 +358,8 @@ def run(mode):
         except DeliveryUncertain:
             state['seen']=sorted(set(state['seen'])|ids); save_state(state); raise
         state['seen']=sorted(set(state['seen'])|ids); save_state(state); sent+=1; time.sleep(1.0)
+    if not sent or failures:
+        send(f'BOESL Job Alert | {now:%d-%b-%Y %I:%M %p} (BD)\nNew alerts: {sent}\nSources OK: {successes}/3\n' + ('Warning: unavailable: ' + ', '.join(failures) if failures else 'Scan completed for checked sources.'))
     print(f'Telegram accepted: {sent}; sources OK: {successes}/3; failed: {failures}',flush=True)
     return 0
 
