@@ -23,3 +23,6 @@ Run workflow with dry-run, delivery-test or live. Dry-run does not send or write
 `python job_alert.py --mode dry-run`
 
 Synthetic test fixtures do not substitute for live source verification. GitHub service limits and free tier terms can change.
+
+## Production QA hardening — BOESL V1.1
+Current scheduled start (Bangladesh time): 08:19, 12:19, 16:19, 20:19. This supersedes the original top-of-hour times; staggered minutes reduce peak-hour queue contention but GitHub does not guarantee exact timing. Live delivery fails closed if the permanent history is absent. Ambiguous Telegram responses are quarantined in history instead of automatically replayed (possible missed delivery; inspect Actions errors). Do not delete or restore an older history file. Strict freshness rules and no empty report behavior are retained. No paid dependencies added.

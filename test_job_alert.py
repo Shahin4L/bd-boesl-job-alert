@@ -88,4 +88,27 @@ class Tests(unittest.TestCase):
     def test_outage(self,collect,load,send):
         self.assertEqual(j.run('live'),1); send.assert_not_called()
 
+    def test_recovered_source_does_not_suppress_new_candidate(self):
+        s=state()
+        a=job()
+        b=job(source='BRMS',url=j.BRMS+'jobs/1')
+        pending=j.plan_groups({'OEP':[a],'BRMS':[b]},s,TODAY)
+        self.assertEqual(len(pending),1)
+        self.assertFalse(set(s['seen']) & pending[0][1])
+        self.assertEqual(pending[0][1],j.fingerprints(a)|j.fingerprints(b))
+        s['seen']=sorted(pending[0][1])
+        self.assertEqual(j.plan_groups({'OEP':[a],'BRMS':[b]},s,TODAY),[])
+
+    def test_future_record_not_poisoned(self):
+        s=state()
+        a=job(published='2026-12-09')
+        self.assertEqual(j.plan_groups({'OEP':[a]},s,TODAY),[])
+        self.assertEqual(s['seen'],[])
+        self.assertEqual(len(j.plan_groups({'OEP':[a]},s,date(2026,12,9))),1)
+
+    @patch.dict('os.environ',{'REQUIRE_DELIVERY_HISTORY':'1'})
+    def test_missing_history_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(RuntimeError): j.load_state(Path(tmp)/'missing.json')
+
 if __name__=='__main__': unittest.main()

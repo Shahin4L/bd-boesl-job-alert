@@ -1,7 +1,7 @@
 name: BOESL Overseas Smart Job Alert
 on:
   schedule:
-    - cron: '0 2,6,10,14 * * *'
+    - cron: '19 2,6,10,14 * * *'
   workflow_dispatch:
     inputs:
       mode:
@@ -48,16 +48,12 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          REQUIRE_DELIVERY_HISTORY: "1"
           MODE: ${{ inputs.mode || 'live' }}
           EVENT: ${{ github.event_name }}
         run: |
           if [ "$EVENT" = push ]; then
-            if [ -f data/history.json ]; then
-              echo 'Existing baseline retained; checking source connectivity without delivery'
-              python job_alert.py --mode dry-run
-            else
-              python job_alert.py --mode baseline
-            fi
+            python job_alert.py --mode dry-run
           else
             python job_alert.py --mode "$MODE"
           fi

@@ -83,7 +83,15 @@ def safe_url(base, raw, pdf=False):
 
 def get(url):
     for _ in range(4):
-        response = SESSION.get(url, timeout=(10, 25), allow_redirects=False)
+        for attempt in range(2):
+            try:
+                response = SESSION.get(url, timeout=(10, 25), allow_redirects=False)
+                if response.status_code in (429,500,502,503,504) and attempt==0:
+                    time.sleep(2); continue
+                break
+            except (requests.ConnectionError,requests.Timeout):
+                if attempt: raise
+                time.sleep(2)
         if response.is_redirect:
             raw=urljoin(url,response.headers.get('Location',''))
             if not safe_url(url,raw): raise SourceError('untrusted redirect')
@@ -208,7 +216,9 @@ def fingerprints(j):
     return {hashlib.sha256(v.encode()).hexdigest() for v in values}
 
 def load_state(path=STATE):
-    if not path.exists(): return {'version':1,'sources':{},'seen':[]}
+    if not path.exists():
+        if os.getenv('REQUIRE_DELIVERY_HISTORY')=='1': raise RuntimeError('Permanent history missing; refusing to reset baseline')
+        return {'version':1,'sources':{},'seen':[]}
     try:
         s=json.loads(path.read_text(encoding='utf-8'))
         if s['version']!=1 or not isinstance(s['sources'],dict) or not isinstance(s['seen'],list) or not all(isinstance(x,str) and re.fullmatch(r'[a-f0-9]{64}',x) for x in s['seen']): raise ValueError()
@@ -245,6 +255,33 @@ def select(jobs,state,source,today):
     state['seen']=sorted(set(state['seen']) | (seen-pending))
     return candidates
 
+def plan_groups(collected,state,today):
+    # Group aliases across all sources before committing any baseline or delivery.
+    old_sources=set(state['sources'])
+    seen=set(state['seen'])
+    groups=[]
+    for source,jobs in collected.items():
+        for j in jobs:
+            keys=fingerprints(j)
+            overlaps=[g for g in groups if g[0]&keys]
+            records=[(source,j)]
+            for g in overlaps:
+                keys.update(g[0]); records.extend(g[1]); groups.remove(g)
+            groups.append((keys,records))
+    pending=[]
+    for keys,records in groups:
+        if keys&seen:
+            seen.update(keys); continue
+        candidates=[j for source,j in records if source in old_sources and eligible(j,today)]
+        if candidates:
+            best=max(candidates,key=lambda j:(bool(j.reference),bool(j.published),len(j.posts),bool(j.salary)))
+            pending.append((best,keys))
+        elif not any(date_value(j.published) and date_value(j.published)>today for _,j in records):
+            seen.update(keys)
+    for source in collected: state['sources'].setdefault(source,today.isoformat())
+    state['seen']=sorted(seen)
+    return pending
+
 def priority(j): return bool(PRIORITY.search(' '.join([j.title,*j.posts])))
 
 def render(j,now):
@@ -280,7 +317,9 @@ def collect(source,fetch=get):
     elif source=='BRMS':
         links=brms_links(fetch(BRMS)); parser=parse_brms
     else:
-        rows=notice_rows(fetch(NOTICE))
+        try: rows=notice_rows(fetch(NOTICE))
+        except (SourceError,requests.RequestException):
+            rows=notice_rows(fetch('https://boesl.gov.bd/pages/notices'))
         for j in rows:
             try: j.pdf=pdf_link(fetch(j.url),j.url)
             except (SourceError,requests.RequestException): pass
@@ -295,22 +334,23 @@ def collect(source,fetch=get):
 def run(mode):
     if mode=='delivery-test':
         send('✅ BOESL Overseas Smart Job Alert | Telegram সংযোগ সফল। এটি পরীক্ষামূলক মেসেজ, চাকরির বিজ্ঞপ্তি নয়।'); print('Telegram delivery test accepted',flush=True); return 0
-    now=datetime.now(TZ); state=load_state(); successes=0; failures=[]; pending=[]
+    now=datetime.now(TZ); state=load_state(); successes=0; failures=[]; collected={}
     for source in ('OEP','BOESL Notice','BRMS'):
         try: jobs=collect(source)
         except (SourceError,requests.RequestException,ValueError,TypeError,AttributeError) as e:
             print(f'::warning title=Source unavailable::{source}: {type(e).__name__}',flush=True); failures.append(source); continue
         successes+=1; print(f'SOURCE OK: {source}: {len(jobs)} BOESL records',flush=True)
-        pending.extend(select(jobs,state,source,now.date()))
+        collected[source]=jobs
     if not successes: print('ERROR: no usable source; no messages sent'); return 1
+    pending=plan_groups(collected,state,now.date())
+    if failures: print('::warning title=Limited BOESL coverage::Some official sources unavailable; no claim of complete coverage.',flush=True)
     if mode=='dry-run': print(f'DRY RUN: {len(pending)} new candidates; no state changes or Telegram'); return 0
     if mode=='baseline':
-        for j in pending: state['seen']=sorted(set(state['seen'])|fingerprints(j))
+        for j,ids in pending: state['seen']=sorted(set(state['seen'])|ids)
         save_state(state); print(f'Baseline saved; sources OK: {successes}/3; failed: {failures}; no job messages',flush=True); return 0
     save_state(state)
     sent=0
-    for j in sorted(pending,key=lambda j:(not priority(j),j.deadline,j.title)):
-        ids=fingerprints(j)
+    for j,ids in sorted(pending,key=lambda pair:(not priority(pair[0]),pair[0].deadline,pair[0].title)):
         if ids & set(state['seen']): continue
         try: send(render(j,now))
         except DeliveryUncertain:
