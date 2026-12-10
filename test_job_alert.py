@@ -81,12 +81,12 @@ class Tests(unittest.TestCase):
     @patch('job_alert.collect',return_value=[job()])
     @patch('job_alert.save_state')
     def test_first_run_no_send(self,save,collect,load,send):
-        self.assertEqual(j.run('live'),0); send.assert_not_called(); save.assert_called()
+        self.assertEqual(j.run('live'),0); send.assert_called_once(); self.assertIn("New alerts: 0", send.call_args.args[0]); save.assert_called()
     @patch('job_alert.send')
     @patch('job_alert.load_state',return_value={'version':1,'sources':{},'seen':[]})
     @patch('job_alert.collect',side_effect=j.SourceError('offline'))
     def test_outage(self,collect,load,send):
-        self.assertEqual(j.run('live'),1); send.assert_not_called()
+        self.assertEqual(j.run('live'),1); send.assert_called_once(); self.assertIn("all official sources unavailable", send.call_args.args[0])
 
     def test_recovered_source_does_not_suppress_new_candidate(self):
         s=state()
