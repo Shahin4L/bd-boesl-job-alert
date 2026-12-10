@@ -8,7 +8,7 @@ import sys
 import time
 import unicodedata
 from dataclasses import dataclass, field
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit, urlunsplit
 from zoneinfo import ZoneInfo
@@ -231,12 +231,20 @@ def save_state(s,path=STATE):
     path.parent.mkdir(parents=True,exist_ok=True)
     temp=path.with_suffix('.tmp'); temp.write_text(json.dumps(s,ensure_ascii=False,sort_keys=True,indent=2)+'\n',encoding='utf-8'); temp.replace(path)
 
+
+def recovery_days():
+    # Bounded recovery; default strict mode remains available for tests and manual use.
+    return 2 if os.getenv("JOB_RECOVERY_DAYS") == "2" else 0
+
+def publication_in_window(published, today):
+    return published is not None and today - timedelta(days=recovery_days()) <= published <= today
+
 def eligible(j,today):
     if j.expired: return False
     deadline=date_value(j.deadline); published=date_value(j.published)
     if deadline and deadline<today: return False
-    if published and published!=today: return False
-    return bool(published==today or (not published and deadline and deadline>=today and j.source in ('OEP','BRMS')))
+    if published and not publication_in_window(published,today): return False
+    return bool(publication_in_window(published,today) or (not published and deadline and deadline>=today and j.source in ('OEP','BRMS')))
 
 def select(jobs,state,source,today):
     seen=set(state['seen']); candidates=[]
@@ -272,7 +280,7 @@ def plan_groups(collected,state,today):
     for keys,records in groups:
         if keys&seen:
             seen.update(keys); continue
-        candidates=[j for source,j in records if source in old_sources and eligible(j,today)]
+        candidates=[j for source,j in records if (source in old_sources or (recovery_days() and date_value(j.published) and publication_in_window(date_value(j.published),today))) and eligible(j,today)]
         if candidates:
             best=max(candidates,key=lambda j:(bool(j.reference),bool(j.published),len(j.posts),bool(j.salary)))
             pending.append((best,keys))
