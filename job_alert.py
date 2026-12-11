@@ -367,7 +367,7 @@ def run(mode):
             state['seen']=sorted(set(state['seen'])|ids); save_state(state); raise
         state['seen']=sorted(set(state['seen'])|ids); save_state(state); sent+=1; time.sleep(1.0)
     if not sent or failures:
-        send(f'BOESL Job Alert | {now:%d-%b-%Y %I:%M %p} (BD)\nNew alerts: {sent}\nSources OK: {successes}/3\n' + ('Warning: unavailable: ' + ', '.join(failures) if failures else 'Scan completed for checked sources.'))
+        send(f'BOESL Job Alert | {now:%d-%b-%Y %I:%M %p} (BD)\nNew alerts: {sent}\nSources OK: {successes}/3\nউৎস: https://www.oep.gov.bd/job-circulars\nhttps://boesl.portal.gov.bd/pages/notices\nhttps://brms.boesl.gov.bd/\nরিপোর্ট: https://github.com/Shahin4L/bd-boesl-job-alert/actions\n' + ('Warning: unavailable: ' + ', '.join(failures) if failures else ('যাচাইকৃত উৎসে নতুন যোগ্য চাকরি পাওয়া যায়নি।' if not sent else 'Scan completed for checked sources.')))
     print(f'Telegram accepted: {sent}; sources OK: {successes}/3; failed: {failures}',flush=True)
     return 0
 
