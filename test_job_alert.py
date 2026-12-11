@@ -44,6 +44,9 @@ class Tests(unittest.TestCase):
     def test_notice_filters(self):
         html='''<table><tr><td>১</td><td>সরকারিভাবে ব্রুনাইয়ে কর্মী নিয়োগ বিজ্ঞপ্তি</td><td></td><td>০৮-১২-২০২৬</td><td><a href="/pages/notices/abc">দেখুন</a></td></tr><tr><td>২</td><td>ব্রুনাই কর্মী নিয়োগ ইন্টারভিউ</td><td></td><td>০৮-১২-২০২৬</td><td><a href="/pages/notices/def">দেখুন</a></td></tr></table>'''
         self.assertEqual(len(j.notice_rows(soup(html))),1)
+    def test_brms_closing_date(self):
+        x=j.parse_brms(soup('<h4>Female Factory Worker</h4><p>Closing date: 13/12/2026</p>'),j.BRMS+'jobs/2754')
+        self.assertEqual(j.date_value(x.deadline),date(2026,12,13))
     def test_brms_links(self):
         self.assertEqual(j.brms_links(soup('<a href="/jobs/2839">View</a>')), {j.BRMS+'jobs/2839'})
         with self.assertRaises(j.SourceError): j.brms_links(soup('<p>Foreign Recruitment</p>'))
