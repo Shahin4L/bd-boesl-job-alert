@@ -203,7 +203,7 @@ def brms_links(soup):
 def parse_brms(soup,url):
     ls=lines(soup); title=field_value(ls,'Job title') or field_value(ls,'Position')
     if not title:
-        title=next((tidy(h.get_text(' ',strip=True),200) for h in soup.find_all(['h1','h2','h3']) if h.get_text(' ',strip=True).casefold() not in ('job details','boesl','foreign recruitment') and h.get_text(' ',strip=True)), '')
+        title=next((tidy(h.get_text(' ',strip=True),200) for h in soup.find_all(['h1','h2','h3','h4']) if h.get_text(' ',strip=True).casefold() not in ('job details','boesl','foreign recruitment') and h.get_text(' ',strip=True)), '')
     deadline=field_value(ls,'Application deadline') or field_value(ls,'Application last date') or field_value(ls,'Last date of application') or field_value(ls,'Deadline') or field_value(ls,'Closing date')
     if not title or not date_value(deadline): raise SourceError('BRMS title/deadline unavailable')
     return Job('BRMS',url,title,country=field_value(ls,'Country'),employer=field_value(ls,'Company'),published=field_value(ls,'Published on') or field_value(ls,'Published date'),deadline=deadline,salary=field_value(ls,'Salary'),vacancies=field_value(ls,'Vacancy'),terms=extract_terms(ls),pdf=pdf_link(soup,url),expired=any(x.casefold()=='expired' for x in ls))
